@@ -1,0 +1,74 @@
+# Cartela Cheia
+
+Bingo virtual para jogar em família, cada um no seu celular. Uma pessoa organiza em `/admin`; as outras compram cartelas e acompanham em `/jogar`. O saldo é fictício: não há pagamento real.
+
+React Router 7 (SSR), TypeScript, Tailwind 4 e Postgres (Neon), pronto para a Vercel.
+
+## Publicar na Vercel
+
+1. Em [vercel.com/new](https://vercel.com/new), importe este repositório. Não mude as opções de build.
+2. Em **Environment Variables**, crie:
+
+   | Nome | Valor |
+   | --- | --- |
+   | `ADMIN_USER` | usuário do organizador |
+   | `ADMIN_PASSWORD` | senha do organizador (não pode ser `123`) |
+   | `SESSION_SECRET` | texto aleatório longo, por exemplo o resultado de `openssl rand -hex 32` |
+
+3. Clique em **Deploy**. O site ainda não abre, porque falta o banco.
+4. No projeto, abra **Storage**, escolha **Neon** no Marketplace, selecione a região **São Paulo** e conecte ao projeto. Isso cria a variável `DATABASE_URL`.
+5. Em **Deployments**, abra o último deploy e escolha **Redeploy**. As tabelas são criadas durante o build.
+6. Abra `/admin`, entre e cadastre os jogadores. Mande para a família o endereço do site.
+
+Para criar as tabelas à mão, cole o conteúdo de [`db/schema.sql`](db/schema.sql) no SQL Editor do Neon. O script pode rodar várias vezes sem perder dados.
+
+## Rodar no computador
+
+Precisa de Node 22.18 ou mais novo e de um Postgres.
+
+```bash
+npm install
+cp .env.example .env   # preencha os valores
+npm run db:setup       # cria as tabelas
+npm run dev
+```
+
+O `npm run dev` também mostra um endereço de rede, para abrir no celular pelo mesmo Wi-Fi.
+
+## Como se joga
+
+1. O organizador cadastra cada jogador com nome e saldo inicial. A senha de todos é `123`.
+2. Os jogadores entram e compram cartelas. A venda fecha no primeiro número sorteado.
+3. O organizador toca em **Sortear número**. As cartelas são marcadas sozinhas.
+4. Vale **linha** (uma linha horizontal completa) e **bingo** (cartela cheia). O painel mostra quem completou e em qual bola.
+5. O organizador credita o prêmio e toca em **Fim da rodada**. Cartelas e números saem da tela; saldos e histórico ficam.
+
+## Backup
+
+Em **Ajustes**, "Baixar backup" gera o `db.json` com todos os dados. "Restaurar backup" confere o arquivo (inclusive se os saldos batem com as movimentações), pede confirmação e troca tudo de uma vez. O arquivo contém nomes e saldos da família: guarde em lugar privado.
+
+A Vercel limita cada envio a 4,5 MB, o que dá milhares de cartelas. Acima disso, use o backup do próprio Neon.
+
+## Bom saber
+
+- As telas abertas consultam o servidor a cada 2 segundos e param quando o celular bloqueia ou troca de aba. Feche o jogo ao terminar para o banco do Neon poder dormir.
+- Como a senha dos jogadores é sempre `123`, quem souber o nome de alguém entra na conta dessa pessoa.
+- Trocar `ADMIN_PASSWORD` encerra as sessões abertas do organizador.
+
+## Testes
+
+```bash
+npm run typecheck
+npm test
+```
+
+Os testes de banco só rodam com `TEST_DATABASE_URL`. **Esse banco é apagado**, então use um só para isso.
+
+## Onde fica cada coisa
+
+| Caminho | Conteúdo |
+| --- | --- |
+| `app/lib/bingo.ts` | regras da cartela, linha e bingo |
+| `app/server/` | banco, sessão, jogo, histórico e backup (nunca vai para o navegador) |
+| `app/routes/` | telas e API |
+| `db/schema.sql` | tabelas |
