@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { evaluateCard, FREE_INDEX, letterOf, LETTERS, type Evaluation } from "~/lib/bingo";
+import { CARD_LINES, evaluateCard, FREE_INDEX, letterOf, LETTERS, type Evaluation } from "~/lib/bingo";
 import type { Card } from "~/lib/types";
 import { Button } from "./ui";
 
@@ -84,14 +84,28 @@ export function NumberBoard({ draws }: { draws: number[] }) {
   );
 }
 
-export function BingoCard({ card, title, draws }: { card: Card; title: string; draws: number[] }) {
-  const result = evaluateCard(card.numbers, draws);
+export function BingoCard({
+  card,
+  title,
+  last,
+  onMark,
+  children,
+}: {
+  card: Card;
+  title: string;
+  /** Número a destacar. Quem marca à mão não recebe essa dica. */
+  last?: number;
+  /** Se existir, cada número vira um botão. */
+  onMark?: (number: number) => void;
+  children?: React.ReactNode;
+}) {
+  const result = evaluateCard(card.numbers, card.marks);
   const bingo = result.bingoAt !== null;
-  const last = draws.at(-1);
+  const inLine = new Set(result.lines.flatMap((line) => CARD_LINES[line]!));
   return (
     <article
       aria-label={title}
-      className={`rounded-3xl border-4 p-2.5 ${bingo ? "border-i bg-sun" : result.rows.length ? "border-g bg-white" : "border-ink bg-white"}`}
+      className={`rounded-3xl border-4 p-2.5 ${bingo ? "border-i bg-sun" : result.lines.length ? "border-g bg-white" : "border-ink bg-white"}`}
     >
       <header className="mb-2 flex min-h-9 items-center justify-between px-1.5">
         <h3 className="text-xl">{title}</h3>
@@ -109,28 +123,36 @@ export function BingoCard({ card, title, draws }: { card: Card; title: string; d
         ))}
         {card.numbers.map((n, i) => {
           const marked = result.marked[i];
-          const inRow = result.rows.includes(Math.floor(i / 5));
-          return (
-            <span
-              key={i}
-              className={`grid aspect-square place-items-center rounded-lg ${inRow ? "bg-gold" : "bg-paper"}`}
-            >
-              {i === FREE_INDEX ? (
+          const cell = `grid aspect-square w-full place-items-center rounded-lg ${inLine.has(i) ? "bg-gold" : "bg-paper"}`;
+          if (i === FREE_INDEX) {
+            return (
+              <span key={i} className={cell}>
                 <span className="font-display text-base font-extrabold">LIVRE</span>
-              ) : (
-                <span
-                  className={`tabular grid size-[88%] place-items-center rounded-full font-display text-3xl leading-none font-bold ${
-                    marked ? `animate-stamp text-white ${BG[LETTERS[i % 5]!]}` : ""
-                  } ${n === last ? "ring-4 ring-ink" : ""}`}
-                >
-                  {n}
-                  {marked && <span className="sr-only"> marcado</span>}
-                </span>
-              )}
+              </span>
+            );
+          }
+          const ball = (
+            <span
+              className={`tabular grid size-[88%] place-items-center rounded-full font-display text-3xl leading-none font-bold ${
+                marked ? `animate-stamp text-white ${BG[LETTERS[i % 5]!]}` : ""
+              } ${n === last ? "ring-4 ring-ink" : ""}`}
+            >
+              {n}
+              {marked && <span className="sr-only"> marcado</span>}
+            </span>
+          );
+          return onMark && !marked ? (
+            <button key={i} type="button" className={cell} aria-label={`Marcar ${n}`} onClick={() => onMark(n)}>
+              {ball}
+            </button>
+          ) : (
+            <span key={i} className={cell}>
+              {ball}
             </span>
           );
         })}
       </div>
+      {children && <div className="mt-2.5 space-y-2 empty:hidden">{children}</div>}
     </article>
   );
 }
@@ -143,9 +165,9 @@ function CardStatus({ result }: { result: Evaluation }) {
   }
   return (
     <span className="flex items-center gap-2">
-      {result.rows.length > 0 && (
+      {result.lines.length > 0 && (
         <strong className="rounded-xl bg-g px-3 py-1 font-display text-lg text-white">
-          {result.rows.length === 1 ? "LINHA!" : `${result.rows.length} LINHAS!`}
+          {result.lines.length === 1 ? "LINHA!" : `${result.lines.length} LINHAS!`}
         </strong>
       )}
       <span className="text-base font-bold text-soft">
@@ -155,7 +177,7 @@ function CardStatus({ result }: { result: Evaluation }) {
   );
 }
 
-/** Verdadeiro quando aparece um bingo novo desde que a tela foi aberta. */
+/** Verdadeiro quando o organizador confirma uma cheia nova desde que a tela foi aberta. */
 export function useNewBingo(ids: string[]) {
   const seen = useRef(new Set(ids));
   const [celebrating, setCelebrating] = useState(false);

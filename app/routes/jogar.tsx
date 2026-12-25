@@ -1,11 +1,10 @@
-import { useState } from "react";
 import { Form, redirect } from "react-router";
-import { BingoCard, Celebration, LastNumbers, NumberBoard, useNewBingo } from "~/components/bingo";
-import { Bunting, Button, Offline, Toast } from "~/components/ui";
-import { evaluateCard } from "~/lib/bingo";
+import { Celebration, LastNumbers, NumberBoard, useNewBingo } from "~/components/bingo";
+import { PlayArea, RoundPrizes } from "~/components/play";
+import { Bunting, Offline, Toast } from "~/components/ui";
 import { money, plural } from "~/lib/format";
 import type { PlayerState } from "~/lib/types";
-import { useLive, type Live } from "~/lib/use-live";
+import { useLive } from "~/lib/use-live";
 import { getPlayerState } from "~/server/game.server";
 import { getPlayerId } from "~/server/session.server";
 import type { Route } from "./+types/jogar";
@@ -22,14 +21,9 @@ export const shouldRevalidate = () => false;
 export default function Jogar({ loaderData }: Route.ComponentProps) {
   const live = useLive<PlayerState>("/api/jogar", "/entrar", loaderData);
   const { state, online, notice } = live;
-  const { draws } = state.round;
-  const cards = state.cards.map((card, i) => ({
-    card,
-    title: `Cartela ${i + 1}`,
-    result: evaluateCard(card.numbers, draws),
-  }));
+  const { draws, paused } = state.round;
   const [celebrating, stopCelebrating] = useNewBingo(
-    cards.filter((c) => c.result.bingoAt !== null).map((c) => String(c.card.id)),
+    state.wins.filter((w) => w.kind === "cheia" && state.cards.some((c) => c.id === w.cardId)).map((w) => String(w.id)),
   );
 
   return (
@@ -55,32 +49,21 @@ export default function Jogar({ loaderData }: Route.ComponentProps) {
       <main className="mx-auto max-w-4xl space-y-6 px-4 pt-4">
         <LastNumbers draws={draws} empty="O sorteio ainda não começou" />
 
+        {paused && (
+          <p role="status" className="rounded-2xl bg-ink px-4 py-3 text-center text-xl font-bold text-white">
+            Jogo pausado para conferência
+          </p>
+        )}
+
         {state.prizes > 0 && (
           <p className="rounded-2xl bg-n px-4 py-3 text-center text-xl font-bold text-white">
             Você ganhou {money(state.prizes)} nesta rodada!
           </p>
         )}
 
-        {draws.length === 0 ? (
-          <Shop live={live} />
-        ) : (
-          cards.length === 0 && (
-            <p className="rounded-2xl bg-white p-5 text-center text-xl">
-              O sorteio já começou. Você poderá comprar cartelas na próxima rodada.
-            </p>
-          )
-        )}
+        <RoundPrizes round={state.round} wins={state.wins} />
 
-        {cards.length > 0 && (
-          <section>
-            <h2 className="mb-3 text-3xl">{cards.length === 1 ? "Sua cartela" : `Suas ${cards.length} cartelas`}</h2>
-            <div className="grid gap-5 sm:grid-cols-2">
-              {cards.map(({ card, title }) => (
-                <BingoCard key={card.id} card={card} title={title} draws={draws} />
-              ))}
-            </div>
-          </section>
-        )}
+        <PlayArea player={state} live={live} broke="Peça saldo a quem organiza o bingo." />
 
         {draws.length > 0 && (
           <details className="rounded-3xl border-2 border-line p-3">
@@ -104,59 +87,5 @@ export default function Jogar({ loaderData }: Route.ComponentProps) {
         </footer>
       </main>
     </div>
-  );
-}
-
-const MAX = 20;
-
-function Shop({ live: { state, send, pending } }: { live: Live<PlayerState> }) {
-  const [wanted, setWanted] = useState(1);
-  const affordable = Math.min(MAX, Math.floor(state.balance / state.cardPrice));
-  const quantity = Math.max(1, Math.min(wanted, affordable));
-
-  async function buy() {
-    const reply = await send("comprar", { quantity, price: state.cardPrice, roundId: state.round.id });
-    if (reply.ok) setWanted(1);
-  }
-
-  return (
-    <section className="rounded-3xl border-4 border-ink bg-white p-4">
-      <h2 className="text-2xl">Comprar cartelas</h2>
-      <p className="text-lg">Cada uma custa {money(state.cardPrice)}.</p>
-      {affordable < 1 ? (
-        <p className="mt-3 rounded-2xl bg-gold p-3 text-lg font-bold">
-          Seu saldo não dá para uma cartela. Peça saldo a quem organiza o bingo.
-        </p>
-      ) : (
-        <>
-          <div className="my-4 flex items-center justify-center gap-5">
-            <Button
-              variant="plain"
-              className="size-16 px-0! text-5xl!"
-              aria-label="Uma cartela a menos"
-              disabled={quantity <= 1}
-              onClick={() => setWanted(quantity - 1)}
-            >
-              −
-            </Button>
-            <output className="tabular min-w-16 text-center font-display text-6xl leading-none font-extrabold">
-              {quantity}
-            </output>
-            <Button
-              variant="plain"
-              className="size-16 px-0! text-5xl!"
-              aria-label="Uma cartela a mais"
-              disabled={quantity >= affordable}
-              onClick={() => setWanted(quantity + 1)}
-            >
-              +
-            </Button>
-          </div>
-          <Button variant="go" className="min-h-18! w-full text-2xl!" disabled={pending !== null} onClick={buy}>
-            {pending ? "Comprando…" : `Comprar por ${money(quantity * state.cardPrice)}`}
-          </Button>
-        </>
-      )}
-    </section>
   );
 }

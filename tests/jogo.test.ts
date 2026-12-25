@@ -26,6 +26,10 @@ const draw = async () => {
   const { round } = await game.getAdminState();
   return game.drawNumber(round.id, round.draws.length);
 };
+const markAll = async (id: string) => {
+  const { round, cards } = await state(id);
+  return game.markNumbers(id, round.id, cards.flatMap((c) => c.numbers.filter(Boolean).map((number) => ({ cardId: c.id, number }))));
+};
 const state = async (id: string) => (await game.getPlayerState(id))!;
 
 if (url) {
@@ -34,7 +38,7 @@ if (url) {
     await db().query(await readFile("db/schema.sql", "utf8"));
   });
   beforeEach(async () => {
-    await db().query(`truncate transactions, cards, draws, rounds, players restart identity;
+    await db().query(`truncate claims, transactions, cards, draws, rounds, players restart identity;
       insert into rounds (number) values (1); update settings set card_price_cents = 200`);
   });
   after(() => db().end());
@@ -82,12 +86,14 @@ test("prêmio só para quem fez linha; fim da rodada mantém saldo e histórico"
   const ana = await player("Ana", 1000);
   const beto = await player("Beto", 1000);
   await buy(ana, 2);
-  await rejects(game.payPrize(ana, 1, 500), /ainda não fez/);
+  const card = (await state(ana)).cards[0]!.id;
+  const win = () => game.confirmWin({ roundId: 1, cardId: card, kind: "cheia", amount: 500 });
+  await rejects(win(), /Não confere/);
   for (let i = 0; i < 75; i++) await draw();
-  await rejects(game.payPrize(beto, 1, 500), /ainda não fez/);
-  await game.payPrize(ana, 1, 500);
-  await rejects(game.adjustBalance(beto, -1001), /Saldo insuficiente/);
-  await game.adjustBalance(beto, -100);
+  assert.equal(await win(), "Ana");
+  await rejects(win(), /Não confere/);
+  await rejects(game.adjustBalance(beto, "remover", 1001), /só tem/);
+  await game.adjustBalance(beto, "remover", 100);
 
   await game.endRound(1);
   await rejects(game.endRound(1), /já terminou/);
@@ -113,14 +119,24 @@ test("prêmio só para quem fez linha; fim da rodada mantém saldo e histórico"
 
 test("backup restaura tudo igual e o jogo continua", options, async () => {
   const ana = await player("Ana", 1000);
+  await game.joinAsHost("Beto");
   await buy(ana, 2);
-  await draw();
+  for (let i = 0; i < 75; i++) await draw();
+  await markAll(ana);
+  const [first, second] = (await state(ana)).cards;
+  await game.claimWin(ana, { roundId: 1, cardId: first!.id, kind: "linha" });
+  await game.confirmWin({ roundId: 1, cardId: second!.id, kind: "cheia", amount: 0 });
+  await game.setPaused(1, true);
+  const midRound = await state(ana);
+  await restoreBackup(parseBackup(JSON.stringify(await exportBackup())));
+  assert.deepEqual(await state(ana), midRound);
+
   await game.endRound(1);
   await buy(ana);
   const backup = await exportBackup();
   const before = await state(ana);
 
-  await game.adjustBalance(ana, 5000);
+  await game.adjustBalance(ana, "adicionar", 5000);
   await player("Intruso", 100);
   await restoreBackup(parseBackup(JSON.stringify(backup)));
 
@@ -146,4 +162,154 @@ test("backup adulterado é recusado", options, async () => {
   assert.throws(bad((b) => (b.cards[0]!.numbers[0] = 75)), /cartela inválida/);
   assert.throws(bad((b) => (b.rounds[0]!.ended_at = b.exportedAt)), /rodada atual/);
   assert.throws(bad((b) => (b.cards[0]!.player_id = crypto.randomUUID())), /não existem/);
+});
+
+test("backup antigo, sem os campos novos, ainda restaura", options, async () => {
+  const ana = await player("Ana", 1000);
+  await buy(ana);
+  const old = structuredClone(await exportBackup()) as any;
+  delete old.claims;
+  for (const p of old.players) (delete p.auto_mark, delete p.is_host);
+  for (const r of old.rounds) (delete r.line_goal, delete r.full_goal, delete r.paused);
+  for (const c of old.cards) delete c.marks;
+  await restoreBackup(parseBackup(JSON.stringify(old)));
+  const s = await state(ana);
+  assert.deepEqual([s.balance, s.cards.length, s.cards[0]!.marks, s.autoMark, s.round.lineGoal], [800, 1, [], false, 1]);
+});
+
+test("rodar o schema de novo não perde dados", options, async () => {
+  const ana = await player("Ana", 1000);
+  await buy(ana);
+  const before = await state(ana);
+  await db().query(await readFile("db/schema.sql", "utf8"));
+  assert.deepEqual(await state(ana), before);
+});
+
+test("por padrão o jogador marca à mão, só o que já saiu, e só na própria cartela", options, async () => {
+  const ana = await player("Ana", 1000);
+  const beto = await player("Beto", 1000);
+  await buy(ana);
+  for (let i = 0; i < 40; i++) await draw();
+  const { cards, round } = await state(ana);
+  const { id: cardId, numbers, marks } = cards[0]!;
+  assert.deepEqual(marks, []);
+  const out = numbers.filter((n) => round.draws.includes(n));
+  const early = numbers.filter((n) => n && !round.draws.includes(n));
+
+  await game.markNumbers(beto, 1, [{ cardId, number: out[0]! }]);
+  assert.deepEqual((await state(ana)).cards[0]!.marks, []);
+  const both = [out[0]!, out[0]!, early[0]!].map((number) => ({ cardId, number }));
+  assert.deepEqual(await game.markNumbers(ana, 1, both), [early[0]]);
+  assert.deepEqual((await state(ana)).cards[0]!.marks, [out[0]]);
+
+  await game.setAutoMark(ana, true);
+  assert.deepEqual((await state(ana)).cards[0]!.marks.toSorted(), out.toSorted());
+  await game.setAutoMark(ana, false); // o que já estava marcado continua
+  await draw();
+  assert.deepEqual((await state(ana)).cards[0]!.marks.toSorted(), out.toSorted());
+});
+
+test("aviso exige marcar; organizador pausa, recusa ou confirma", options, async () => {
+  const ana = await player("Ana", 1000);
+  await buy(ana);
+  for (let i = 0; i < 74; i++) await draw();
+  const cardId = (await state(ana)).cards[0]!.id;
+  const claim = (kind: "linha" | "cheia" = "linha") => game.claimWin(ana, { roundId: 1, cardId, kind });
+  await rejects(claim(), /Marque uma linha/);
+  await markAll(ana);
+  await claim();
+  await claim(); // tocar duas vezes não duplica
+  let s = await game.getAdminState();
+  assert.deepEqual([s.claims.length, s.claims[0]!.name, s.claims[0]!.ball, s.round.paused], [1, "Ana", 74, false]);
+
+  await game.setPaused(1, true);
+  await rejects(draw(), /pausado/);
+  await game.rejectClaim(1, s.claims[0]!.id);
+  await rejects(game.rejectClaim(1, s.claims[0]!.id), /já foi conferido/);
+  await claim();
+  await game.confirmWin({ roundId: 1, cardId, kind: "linha", amount: 300 });
+  s = await game.getAdminState();
+  assert.deepEqual([s.claims, s.wins.map((w) => [w.name, w.kind]), s.round.paused], [[], [["Ana", "linha"]], true]);
+  assert.equal((await state(ana)).balance, 1100);
+
+  await rejects(claim(), /linhas desta rodada já saíram/);
+  await game.setGoals(1, 2, 1);
+  await claim();
+  await game.setPaused(1, false);
+  await draw();
+});
+
+test("quantidade de linhas e cheias é validada e vale para a próxima rodada", options, async () => {
+  for (const [l, f] of [[-1, 1], [21, 1], [0, 0], [1.5, 1]]) assert.throws(() => game.setGoals(1, l!, f!), game.GameError);
+  await game.setGoals(1, 3, 2);
+  await draw();
+  await game.endRound(1);
+  const { round } = await game.getAdminState();
+  assert.deepEqual([round.number, round.lineGoal, round.fullGoal, round.paused], [2, 3, 2, false]);
+});
+
+test("venda devolve o preço pago, só antes do sorteio e só das próprias cartelas", options, async () => {
+  const ana = await player("Ana", 1000);
+  const beto = await player("Beto", 1000);
+  await buy(ana, 2);
+  await game.setCardPrice(500);
+  await buy(ana);
+  const ids = (await state(ana)).cards.map((c) => c.id);
+  await rejects(game.sellCards(beto, 1, [ids[0]!]), /não encontrada/);
+  await rejects(game.sellCards(ana, 1, [ids[0]!, 9999]), /não encontrada/);
+  assert.equal((await state(ana)).cards.length, 3);
+  assert.deepEqual(await game.sellCards(ana, 1, [ids[0]!, ids[2]!, ids[2]!]), { sold: 2, amount: 700 });
+  const s = await state(ana);
+  assert.deepEqual([s.balance, s.cards.map((c) => c.id)], [800, [ids[1]]]);
+  assert.equal((await playerTotals()).find((t) => t.name === "Ana")!.spent, 200);
+  const twice = await Promise.allSettled([1, 2].map(() => game.sellCards(ana, 1, [ids[1]!])));
+  assert.equal(twice.filter((r) => r.status === "fulfilled").length, 1);
+  await buy(ana);
+  await draw();
+  await rejects(game.sellCards(ana, 1, [(await state(ana)).cards[0]!.id]), /já começou/);
+});
+
+test("saldo pode ser definido, e ajustado para todos de uma vez ou para ninguém", options, async () => {
+  const ana = await player("Ana", 1000);
+  const beto = await player("Beto", 300);
+  const balances = async () => [(await state(ana)).balance, (await state(beto)).balance];
+  await game.adjustBalance(ana, "definir", 50);
+  await game.adjustBalance(null, "adicionar", 100);
+  assert.deepEqual(await balances(), [150, 400]);
+  await rejects(game.adjustBalance(null, "remover", 200), /Ana só tem/);
+  assert.deepEqual(await balances(), [150, 400]);
+  await game.adjustBalance(null, "definir", 0);
+  assert.deepEqual(await balances(), [0, 0]);
+  parseBackup(JSON.stringify(await exportBackup())); // confere que os saldos batem com o extrato
+});
+
+test("organizador joga com cartela que marca sozinha", options, async () => {
+  const ana = await player("Ana", 1000);
+  assert.equal(await game.joinAsHost("ANA"), "Ana"); // aproveita o cadastro existente
+  await rejects(game.joinAsHost("Outro"), /já está jogando/);
+  assert.equal(await game.findHost(), ana);
+  await rejects(game.setAutoMark(ana, false), /sempre marcam/);
+  await buy(ana);
+  for (let i = 0; i < 75; i++) await draw();
+  assert.equal((await state(ana)).cards[0]!.marks.length, 24);
+  await game.leaveAsHost();
+  await game.joinAsHost("Murilo");
+  assert.equal((await game.getAdminState()).players.find((p) => p.isHost)!.name, "Murilo");
+});
+
+test("relatório soma gasto e ganho no total e por rodada", options, async () => {
+  const ana = await player("Ana", 1000);
+  const beto = await player("Beto", 1000);
+  await buy(ana, 2);
+  await buy(beto, 2);
+  await game.sellCards(beto, 1, [(await state(beto)).cards[0]!.id]);
+  for (let i = 0; i < 75; i++) await draw();
+  await game.confirmWin({ roundId: 1, cardId: (await state(beto)).cards[0]!.id, kind: "cheia", amount: 500 });
+  await game.endRound(1);
+  await buy(ana);
+  const report = async (round?: number) =>
+    (await playerTotals(round)).map((t) => [t.name, t.rounds, t.cards, t.spent, t.won]);
+  assert.deepEqual(await report(), [["Beto", 1, 1, 200, 500], ["Ana", 2, 3, 600, 0]]);
+  assert.deepEqual(await report(1), [["Beto", 1, 1, 200, 500], ["Ana", 1, 2, 400, 0]]);
+  assert.deepEqual(await report(2), [["Ana", 1, 1, 200, 0]]);
 });

@@ -1,6 +1,6 @@
-import { plural } from "~/lib/format";
 import { json, reply, unauthorized } from "~/server/api.server";
-import { buyCards, GameError, getPlayerState } from "~/server/game.server";
+import { getPlayerState } from "~/server/game.server";
+import { play } from "~/server/play.server";
 import { getPlayerId } from "~/server/session.server";
 import type { Route } from "./+types/api-jogar";
 
@@ -15,16 +15,7 @@ export async function action({ request }: Route.ActionArgs) {
   if (!id || !(await getPlayerState(id))) return unauthorized();
   const form = await request.formData();
   return reply(
-    async () => {
-      if (form.get("intent") !== "comprar") throw new GameError("Ação desconhecida.");
-      const quantity = Number(form.get("quantity"));
-      await buyCards(id, {
-        quantity,
-        price: Number(form.get("price")),
-        roundId: Number(form.get("roundId")),
-      });
-      return { message: `${plural(quantity, "cartela comprada", "cartelas compradas")}. Boa sorte!` };
-    },
+    () => play(id, form),
     () => getPlayerState(id),
   );
 }
