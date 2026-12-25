@@ -62,7 +62,7 @@ async function run(form: FormData): Promise<{ message: string; data?: unknown }>
       return { message: auto ? `As cartelas de ${name} marcam sozinhas.` : `${name} marca tocando nos números.` };
     }
     case "organizador-joga":
-      return { message: `${await game.joinAsHost(text("name"))} está no jogo!` };
+      return { message: `${await game.joinAsHost(text("name"), text("amount").trim() ? amount() : 0)} está no jogo!` };
     case "organizador-sai":
       await game.leaveAsHost();
       return { message: "Você saiu do jogo. O jogador continua cadastrado." };

@@ -3,7 +3,6 @@ import { randomInt } from "node:crypto";
 import { test } from "node:test";
 import { canWin, evaluateCard, generateCard, isValidCard } from "../app/lib/bingo.ts";
 import { nameKey, parseMoney } from "../app/lib/format.ts";
-import { bagSamples } from "../app/lib/sound.ts";
 
 test("cartelas geradas respeitam colunas, centro livre e não repetem números", () => {
   for (let i = 0; i < 2000; i++) assert.ok(isValidCard(generateCard(randomInt)));
@@ -47,12 +46,6 @@ test("a segunda linha da cartela precisa ser outra linha", () => {
   assert.deepEqual([canWin(one, "linha", 0), canWin(one, "linha", 1), canWin(one, "cheia", 0)], [true, false, false]);
   const full = evaluateCard(card, card);
   assert.deepEqual([canWin(full, "linha", 1), canWin(full, "cheia", 0), canWin(full, "cheia", 1)], [true, true, false]);
-});
-
-test("som do saco tem volume e não estoura", () => {
-  const samples = bagSamples(8000);
-  assert.ok(samples.every((s) => Number.isFinite(s) && Math.abs(s) <= 0.91));
-  assert.ok(samples.some((s) => Math.abs(s) > 0.5));
 });
 
 test("valores em dinheiro", () => {

@@ -297,6 +297,19 @@ test("organizador joga com cartela que marca sozinha", options, async () => {
   assert.equal((await game.getAdminState()).players.find((p) => p.isHost)!.name, "Murilo");
 });
 
+test("organizador entra no jogo já com saldo", options, async () => {
+  const host = async () => (await game.getAdminState()).players.find((p) => p.isHost)!;
+  await game.joinAsHost("Murilo", 1500);
+  assert.equal((await host()).balance, 1500);
+  await buy((await host()).id);
+  await game.leaveAsHost();
+  await game.joinAsHost("murilo", 500); // soma ao que já tinha
+  assert.equal((await host()).balance, 1800);
+  const types = (await movements(2 ** 31 - 1)).list.map((m) => [m.type, m.amount]);
+  assert.deepEqual(types, [["ajuste", 500], ["compra", -200], ["saldo_inicial", 1500]]);
+  parseBackup(JSON.stringify(await exportBackup())); // saldos batem com as movimentações
+});
+
 test("relatório soma gasto e ganho no total e por rodada", options, async () => {
   const ana = await player("Ana", 1000);
   const beto = await player("Beto", 1000);
