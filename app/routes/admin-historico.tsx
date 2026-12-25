@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { buttonClass } from "~/components/ui";
 import { money, plural } from "~/lib/format";
 import type { TransactionType } from "~/lib/types";
@@ -6,6 +6,7 @@ import {
   movements,
   playerTotals,
   roundHistory,
+  roundNumbers,
   type Movement,
   type PlayerTotals,
   type RoundHistory,
@@ -14,7 +15,7 @@ import { requireAdmin } from "~/server/session.server";
 import type { Route } from "./+types/admin-historico";
 
 const VIEWS = [
-  ["jogadores", "Jogadores"],
+  ["relatorio", "Relatório"],
   ["rodadas", "Rodadas"],
   ["extrato", "Extrato"],
 ] as const;
@@ -29,8 +30,12 @@ export async function loader({ request }: Route.LoaderArgs) {
       return { view: "rodadas" as const, ...(await roundHistory(before)) };
     case "extrato":
       return { view: "extrato" as const, ...(await movements(before)) };
-    default:
-      return { view: "jogadores" as const, players: await playerTotals(), next: null };
+    default: {
+      const rounds = await roundNumbers();
+      const wanted = Number(params.get("rodada"));
+      const round = rounds.includes(wanted) ? wanted : null;
+      return { view: "relatorio" as const, players: await playerTotals(round), rounds, round, next: null };
+    }
   }
 }
 
@@ -53,7 +58,9 @@ export default function Historico({ loaderData }: Route.ComponentProps) {
         ))}
       </div>
 
-      {loaderData.view === "jogadores" && <Totals players={loaderData.players} />}
+      {loaderData.view === "relatorio" && (
+        <Report players={loaderData.players} rounds={loaderData.rounds} round={loaderData.round} />
+      )}
       {loaderData.view === "rodadas" && loaderData.rounds.map((r) => <Round key={r.number} round={r} />)}
       {loaderData.view === "extrato" && <Statement list={loaderData.list} />}
 
@@ -70,25 +77,73 @@ const Empty = ({ children }: { children: React.ReactNode }) => (
   <p className="rounded-2xl bg-white p-5 text-lg">{children}</p>
 );
 
-function Totals({ players }: { players: PlayerTotals[] }) {
-  if (!players.length) return <Empty>Nenhum jogador cadastrado ainda.</Empty>;
+/** Quem gastou e quem ganhou quanto, no total ou em uma rodada. */
+function Report({ players, rounds, round }: { players: PlayerTotals[]; rounds: number[]; round: number | null }) {
+  const navigate = useNavigate();
+  const spent = players.reduce((sum, p) => sum + p.spent, 0);
+  const won = players.reduce((sum, p) => sum + p.won, 0);
   return (
-    <ul className="grid gap-3 sm:grid-cols-2">
-      {players.map((p) => (
-        <li key={p.id} className="rounded-3xl border-2 border-line bg-white p-4">
-          <h3 className="text-2xl wrap-anywhere">
-            {p.name}
-            {p.deleted && <span className="text-base font-normal text-soft"> (excluído)</span>}
-          </h3>
-          <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-2">
-            <Stat label="Rodadas jogadas" value={p.rounds} />
-            <Stat label="Cartelas compradas" value={p.cards} />
-            <Stat label="Total gasto" value={money(p.spent)} />
-            <Stat label="Total ganho" value={money(p.won)} />
-          </dl>
-        </li>
-      ))}
-    </ul>
+    <>
+      <label className="block text-lg font-bold">
+        Período
+        <select
+          value={round ?? ""}
+          onChange={(e) => navigate(`?ver=relatorio&rodada=${e.target.value}`, { replace: true })}
+          className="mt-1 min-h-14 w-full rounded-2xl border-2 border-soft bg-white px-4 text-xl"
+        >
+          <option value="">Todas as rodadas</option>
+          {rounds.map((n) => (
+            <option key={n} value={n}>
+              Rodada {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      {players.length === 0 ? (
+        <Empty>{round ? "Ninguém jogou nesta rodada." : "Nenhum jogador cadastrado ainda."}</Empty>
+      ) : (
+        <>
+          <section aria-label="Total de todos" className="rounded-3xl border-4 border-ink bg-white p-4">
+            <h3 className="text-2xl">Total de todos</h3>
+            <dl className="mt-1 grid grid-cols-2 gap-4">
+              <Stat label="Gastaram" value={money(spent)} />
+              <Stat label="Ganharam" value={money(won)} />
+            </dl>
+          </section>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {players.map((p) => (
+              <PlayerReport key={p.id} player={p} showRounds={round === null} />
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+function PlayerReport({ player: p, showRounds }: { player: PlayerTotals; showRounds: boolean }) {
+  const result = p.won - p.spent;
+  const tone = result > 0 ? "text-n" : result < 0 ? "text-i" : "";
+  return (
+    <li className="rounded-3xl border-2 border-line bg-white p-4">
+      <h3 className="text-2xl wrap-anywhere">
+        {p.name}
+        {p.deleted && <span className="text-base font-normal text-soft"> (excluído)</span>}
+      </h3>
+      <p className="text-base text-soft">
+        {plural(p.cards, "cartela", "cartelas")}
+        {showRounds && ` em ${plural(p.rounds, "rodada", "rodadas")}`}
+      </p>
+      <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-2">
+        <Stat label="Gastou" value={money(p.spent)} />
+        <Stat label="Ganhou" value={money(p.won)} />
+        <Stat
+          label={result > 0 ? "Saiu ganhando" : result < 0 ? "Saiu perdendo" : "Resultado"}
+          value={<span className={tone}>{money(Math.abs(result))}</span>}
+        />
+        {showRounds && <Stat label="Saldo atual" value={money(p.balance)} />}
+      </dl>
+    </li>
   );
 }
 
@@ -123,6 +178,17 @@ function Round({ round }: { round: RoundHistory }) {
         </ul>
       </div>
       <div>
+        <h4 className="font-bold">Ganhadores</h4>
+        {round.wins.length === 0 && <p>Nenhum</p>}
+        <ul>
+          {round.wins.map((w, i) => (
+            <li key={i} className="wrap-anywhere">
+              {w.kind === "linha" ? "Linha" : "Cheia"}: {w.name}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div>
         <h4 className="font-bold">Prêmios pagos</h4>
         {round.prizes.length === 0 && <p>Nenhum</p>}
         <ul>
@@ -148,6 +214,7 @@ const TYPES: Record<TransactionType, string> = {
   saldo_inicial: "Saldo inicial",
   ajuste: "Ajuste",
   compra: "Compra",
+  venda: "Venda de cartela",
   premio: "Prêmio",
 };
 

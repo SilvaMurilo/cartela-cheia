@@ -1,8 +1,9 @@
 import { letterOf } from "~/lib/bingo";
-import { money, parseMoney } from "~/lib/format";
+import { money, parseMoney, plural } from "~/lib/format";
 import { json, reply, unauthorized } from "~/server/api.server";
 import { parseBackup, restoreBackup, summarize } from "~/server/backup.server";
 import * as game from "~/server/game.server";
+import { isPlayIntent, play } from "~/server/play.server";
 import { isAdmin } from "~/server/session.server";
 import type { Route } from "./+types/api-admin";
 
@@ -44,17 +45,47 @@ async function run(form: FormData): Promise<{ message: string; data?: unknown }>
       return { message: `Nome alterado para ${await game.renamePlayer(playerId(), text("name"))}.` };
     case "excluir-jogador":
       return { message: `${await game.deletePlayer(playerId())} saiu do jogo.` };
-    case "adicionar-saldo":
-    case "remover-saldo": {
-      const sign = text("intent") === "adicionar-saldo" ? 1 : -1;
-      const { name, balance } = await game.adjustBalance(playerId(), sign * amount());
-      return { message: `${name} agora tem ${money(balance)}.` };
+    case "saldo": {
+      const mode = text("mode");
+      if (mode !== "adicionar" && mode !== "remover" && mode !== "definir") break;
+      const all = text("playerId") === "todos";
+      const changed = await game.adjustBalance(all ? null : playerId(), mode, amount());
+      return {
+        message: all
+          ? `Saldo ajustado para ${plural(changed.length, "jogador", "jogadores")}.`
+          : `${changed[0]!.name} agora tem ${money(changed[0]!.balance)}.`,
+      };
     }
-    case "premiar": {
-      const cents = amount();
-      const { name } = await game.payPrize(playerId(), roundId, cents);
-      return { message: `Prêmio de ${money(cents)} para ${name}!` };
+    case "marcar-sozinho": {
+      const auto = text("auto") === "1";
+      const name = await game.setAutoMark(playerId(), auto);
+      return { message: auto ? `As cartelas de ${name} marcam sozinhas.` : `${name} marca tocando nos números.` };
     }
+    case "organizador-joga":
+      return { message: `${await game.joinAsHost(text("name"))} está no jogo!` };
+    case "organizador-sai":
+      await game.leaveAsHost();
+      return { message: "Você saiu do jogo. O jogador continua cadastrado." };
+    case "metas":
+      await game.setGoals(roundId, Number(text("lines")), Number(text("fulls")));
+      return { message: "" };
+    case "pausar":
+      await game.setPaused(roundId, true);
+      return { message: "Jogo pausado." };
+    case "continuar":
+      await game.setPaused(roundId, false);
+      return { message: "O jogo continua!" };
+    case "confirmar-ganhador": {
+      const kind = text("kind");
+      if (kind !== "linha" && kind !== "cheia") break;
+      const cents = text("amount").trim() ? amount() : 0;
+      const name = await game.confirmWin({ roundId, cardId: Number(text("cardId")), kind, amount: cents });
+      const prize = cents ? ` Prêmio de ${money(cents)}.` : "";
+      return { message: `${kind === "linha" ? "Linha" : "Cheia"} de ${name}!${prize}` };
+    }
+    case "recusar-aviso":
+      await game.rejectClaim(roundId, Number(text("claimId")));
+      return { message: "Aviso recusado." };
     case "preco": {
       const cents = amount();
       await game.setCardPrice(cents);
@@ -67,7 +98,12 @@ async function run(form: FormData): Promise<{ message: string; data?: unknown }>
     case "restaurar-backup":
       await restoreBackup(parseBackup(text("backup")));
       return { message: "Backup restaurado." };
-    default:
-      throw new game.GameError("Ação desconhecida.");
+    default: {
+      if (!isPlayIntent(text("intent"))) break;
+      const host = await game.findHost();
+      if (!host) throw new game.GameError("Entre no jogo antes de usar cartelas.");
+      return play(host, form);
+    }
   }
+  throw new game.GameError("Ação desconhecida.");
 }

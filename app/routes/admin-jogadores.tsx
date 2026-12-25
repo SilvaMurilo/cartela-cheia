@@ -1,18 +1,17 @@
 import { useState } from "react";
-import { BingoCard } from "~/components/bingo";
+import { BalanceSheet, CheckSheet } from "~/components/admin-sheets";
 import { Button, Field, MoneyField, Sheet } from "~/components/ui";
 import { money, plural } from "~/lib/format";
 import type { AdminPlayer } from "~/lib/types";
-import { findWinners } from "~/lib/winners";
 import { useAdmin } from "./admin";
 
-type Panel = { kind: "novo" } | { kind: "saldo" | "cartelas" | "editar"; id: string };
+type Panel = { kind: "novo" | "saldo-todos" } | { kind: "saldo" | "cartelas" | "editar"; id: string };
 
 export default function Jogadores() {
-  const { state } = useAdmin();
+  const live = useAdmin();
+  const { state, send, pending } = live;
   const [panel, setPanel] = useState<Panel | null>(null);
   const close = () => setPanel(null);
-  const winners = new Map(findWinners(state).map((w) => [w.player.id, w]));
   const player = panel && "id" in panel ? state.players.find((p) => p.id === panel.id) : undefined;
 
   return (
@@ -24,6 +23,12 @@ export default function Jogadores() {
         </Button>
       </div>
 
+      {state.players.length > 0 && (
+        <Button variant="plain" className="w-full" onClick={() => setPanel({ kind: "saldo-todos" })}>
+          Ajustar saldo de todos
+        </Button>
+      )}
+
       {state.players.length === 0 && (
         <p className="rounded-2xl bg-white p-5 text-lg">
           Cadastre o primeiro jogador. Ele entra com o nome e a senha 123.
@@ -32,7 +37,7 @@ export default function Jogadores() {
 
       <ul className="grid gap-3 sm:grid-cols-2">
         {state.players.map((p) => {
-          const win = winners.get(p.id);
+          const wins = state.wins.filter((w) => p.cards.some((c) => c.id === w.cardId));
           return (
             <li key={p.id} className="rounded-3xl border-2 border-line bg-white p-4">
               <div className="flex items-start justify-between gap-3">
@@ -40,16 +45,28 @@ export default function Jogadores() {
                   <h3 className="text-2xl wrap-anywhere">{p.name}</h3>
                   <p className="text-base text-soft">
                     {p.cards.length ? plural(p.cards.length, "cartela", "cartelas") : "Sem cartelas"}
-                    {win && (
-                      <strong className={win.bingoAt !== null ? "text-i" : "text-g"}>
-                        {win.bingoAt !== null ? " · BINGO!" : " · Linha!"}
-                      </strong>
+                    {wins.length > 0 && (
+                      <strong className="text-n"> · Ganhou {wins.map((w) => w.kind).join(", ")}</strong>
                     )}
                   </p>
                 </div>
                 <strong className="tabular shrink-0 font-display text-2xl">{money(p.balance)}</strong>
               </div>
-              <div className="mt-3 grid grid-cols-3 gap-2">
+              {p.isHost ? (
+                <p className="mt-2 flex min-h-12 items-center text-lg">Organizador: marca sozinho</p>
+              ) : (
+                <label className="mt-2 flex min-h-12 cursor-pointer items-center gap-3 text-lg">
+                  <input
+                    type="checkbox"
+                    className="size-7 accent-n"
+                    checked={p.autoMark}
+                    disabled={pending !== null}
+                    onChange={(e) => send("marcar-sozinho", { playerId: p.id, auto: e.target.checked ? 1 : 0 })}
+                  />
+                  Marca sozinho
+                </label>
+              )}
+              <div className="mt-2 grid grid-cols-3 gap-2">
                 <Button variant="plain" className="px-1! text-lg!" onClick={() => setPanel({ kind: "saldo", id: p.id })}>
                   Saldo
                 </Button>
@@ -71,16 +88,11 @@ export default function Jogadores() {
       </ul>
 
       {panel?.kind === "novo" && <NewPlayer onClose={close} />}
-      {player && panel?.kind === "saldo" && <Balance player={player} onClose={close} />}
+      {player && panel?.kind === "saldo" && <BalanceSheet player={player} live={live} onClose={close} />}
+      {panel?.kind === "saldo-todos" && <BalanceSheet player={null} live={live} onClose={close} />}
       {player && panel?.kind === "editar" && <EditPlayer player={player} onClose={close} />}
       {player && panel?.kind === "cartelas" && (
-        <Sheet title={`Cartelas de ${player.name}`} onClose={close}>
-          <div className="space-y-4">
-            {player.cards.map((card, i) => (
-              <BingoCard key={card.id} card={card} title={`Cartela ${i + 1}`} draws={state.round.draws} />
-            ))}
-          </div>
-        </Sheet>
+        <CheckSheet player={player} live={live} onClose={close} />
       )}
     </div>
   );
@@ -107,37 +119,6 @@ function NewPlayer({ onClose }: { onClose: () => void }) {
         <Button type="submit" variant="go" className="w-full" disabled={pending !== null}>
           Cadastrar
         </Button>
-      </form>
-    </Sheet>
-  );
-}
-
-function Balance({ player, onClose }: { player: AdminPlayer; onClose: () => void }) {
-  const { send, pending } = useAdmin();
-  return (
-    <Sheet title={`Saldo de ${player.name}`} onClose={onClose}>
-      <form
-        className="space-y-5"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const intent = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ?? "adicionar-saldo";
-          const amount = String(new FormData(e.currentTarget).get("amount"));
-          const reply = await send(intent, { playerId: player.id, amount });
-          if (reply.ok) onClose();
-        }}
-      >
-        <p className="text-xl">
-          Saldo atual: <strong>{money(player.balance)}</strong>
-        </p>
-        <MoneyField label="Valor (R$)" name="amount" required />
-        <div className="grid grid-cols-2 gap-3">
-          <Button type="submit" variant="go" value="adicionar-saldo" disabled={pending !== null}>
-            Adicionar
-          </Button>
-          <Button type="submit" variant="danger" value="remover-saldo" disabled={pending !== null}>
-            Remover
-          </Button>
-        </div>
       </form>
     </Sheet>
   );

@@ -38,10 +38,19 @@ O `npm run dev` também mostra um endereço de rede, para abrir no celular pelo 
 ## Como se joga
 
 1. O organizador cadastra cada jogador com nome e saldo inicial. A senha de todos é `123`.
-2. Os jogadores entram e compram cartelas. A venda fecha no primeiro número sorteado.
-3. O organizador toca em **Sortear número**. As cartelas são marcadas sozinhas.
-4. Vale **linha** (uma linha horizontal completa) e **bingo** (cartela cheia). O painel mostra quem completou e em qual bola.
-5. O organizador credita o prêmio e toca em **Fim da rodada**. Cartelas e números saem da tela; saldos e histórico ficam.
+2. Antes do primeiro número, o organizador escolhe quantas linhas e cheias valem na rodada. Os jogadores compram cartelas e podem vendê-las de volta pelo preço pago. Compra e venda fecham no primeiro número.
+3. O organizador toca em **Sortear**. Cada pessoa toca nos números da própria cartela; número que ainda não saiu é recusado.
+4. Vale **linha** (horizontal ou vertical) e **cheia** (cartela completa). Quem completar precisa marcar e tocar em **Avisar**.
+5. O aviso não para o jogo. O organizador toca em **Pausar e conferir**, vê a cartela e marca quem ganhou, com ou sem prêmio, ou recusa. Se alguém avisar só de boca, dá para conferir em **Jogadores → Cartelas**.
+6. **Fim da rodada** limpa cartelas e números; saldos e histórico ficam.
+
+O organizador também pode:
+
+- jogar, embaixo do painel de números, com cartelas que marcam sozinhas;
+- escolher em **Jogadores** quem mais marca sozinho (o padrão é marcar à mão);
+- adicionar, remover ou definir o saldo de uma pessoa ou de todas de uma vez;
+- ver em **Histórico → Relatório** quanto cada um gastou, ganhou e o resultado, no total ou por rodada;
+- tocar em **Balançar** para fazer o som do saco de pedras, que sai só no aparelho dele.
 
 ## Backup
 

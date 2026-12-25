@@ -3,7 +3,6 @@ import { Celebration, useNewBingo } from "~/components/bingo";
 import { Bunting, Offline, Toast } from "~/components/ui";
 import type { AdminState } from "~/lib/types";
 import { useLive, type Live } from "~/lib/use-live";
-import { findWinners } from "~/lib/winners";
 import { getAdminState } from "~/server/game.server";
 import { requireAdmin } from "~/server/session.server";
 import type { Route } from "./+types/admin";
@@ -27,14 +26,14 @@ const TABS = [
 export default function Admin({ loaderData }: Route.ComponentProps) {
   const live = useLive<AdminState>("/api/admin", "/admin/entrar", loaderData);
   const { state, online, notice } = live;
-  const bingos = findWinners(state).filter((w) => w.bingoAt !== null);
-  const [celebrating, stopCelebrating] = useNewBingo(bingos.map((w) => `${state.round.id}:${w.player.id}`));
+  const bingos = state.wins.filter((w) => w.kind === "cheia");
+  const [celebrating, stopCelebrating] = useNewBingo(bingos.map((w) => String(w.id)));
 
   return (
     <div className="min-h-dvh">
       <Toast notice={notice} />
       {celebrating && bingos.length > 0 && (
-        <Celebration title={bingos.map((w) => w.player.name).join(", ")} onClose={stopCelebrating} />
+        <Celebration title={[...new Set(bingos.map((w) => w.name))].join(", ")} onClose={stopCelebrating} />
       )}
       <header className="bg-sun pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-4xl items-baseline justify-between px-4 py-2">
@@ -61,7 +60,7 @@ export default function Admin({ loaderData }: Route.ComponentProps) {
               <svg aria-hidden viewBox="0 0 24 24" className="size-6 fill-none stroke-current stroke-[2.2]" strokeLinecap="round" strokeLinejoin="round">
                 <path d={icon} />
               </svg>
-              {label}
+              {label === "Sorteio" && state.claims.length > 0 ? `Avisos (${state.claims.length})` : label}
             </NavLink>
           ))}
         </div>
