@@ -46,11 +46,11 @@ O `npm run dev` também mostra um endereço de rede, para abrir no celular pelo 
 
 O organizador também pode:
 
-- jogar, embaixo do painel de números, com cartelas que marcam sozinhas;
+- jogar, em **Jogar também**, com cartelas que marcam sozinhas; o saldo dele fica no topo do painel, e um toque ali ajusta o valor;
 - escolher em **Jogadores** quem mais marca sozinho (o padrão é marcar à mão);
 - adicionar, remover ou definir o saldo de uma pessoa ou de todas de uma vez;
 - ver em **Histórico → Relatório** quanto cada um gastou, ganhou e o resultado, no total ou por rodada;
-- tocar em **Balançar** para fazer o som do saco de pedras, que sai só no aparelho dele.
+- tocar em **Balançar** para fazer o som das bolas de bingo, que sai só no aparelho dele ([gravação de SMKoski02](https://freesound.org/s/878755/), CC0).
 
 ## Backup
 

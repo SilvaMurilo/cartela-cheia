@@ -381,8 +381,8 @@ export function setAutoMark(playerId: string, autoMark: boolean) {
   });
 }
 
-/** O organizador entra no jogo: usa o jogador com esse nome ou cadastra um novo, sem saldo. */
-export function joinAsHost(rawName: string) {
+/** O organizador entra no jogo: usa o jogador com esse nome, somando `amount` ao saldo, ou cadastra um novo. */
+export function joinAsHost(rawName: string, amount = 0) {
   const name = validName(rawName);
   return mutate(async (tx) => {
     const round = await openRound(tx);
@@ -390,16 +390,20 @@ export function joinAsHost(rawName: string) {
     if (rowCount) throw new GameError("Você já está jogando. Confira a tela.");
     const linked = await tx.query(
       `update players set is_host = true, auto_mark = true
-        where name_key = $1 and deleted_at is null returning name`,
+        where name_key = $1 and deleted_at is null returning id, name`,
       [nameKey(name)],
     );
-    if (linked.rows[0]) return linked.rows[0].name as string;
+    if (linked.rows[0]) {
+      const { id, name } = linked.rows[0] as { id: string; name: string };
+      if (amount) await moveBalance(tx, { playerId: id, roundId: round.id, type: "ajuste", amount });
+      return name;
+    }
     const { rows } = await tx.query(
       `insert into players (name, name_key, balance_cents, is_host, auto_mark)
-       values ($1, $2, 0, true, true) returning id`,
-      [name, nameKey(name)],
+       values ($1, $2, $3, true, true) returning id`,
+      [name, nameKey(name), amount],
     );
-    await record(tx, { playerId: rows[0].id, roundId: round.id, type: "saldo_inicial", amount: 0 });
+    await record(tx, { playerId: rows[0].id, roundId: round.id, type: "saldo_inicial", amount });
     return name;
   });
 }

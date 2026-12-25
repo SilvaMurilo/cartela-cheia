@@ -1,6 +1,9 @@
-import { NavLink, Outlet, useOutletContext } from "react-router";
+import { useState } from "react";
+import { Link, NavLink, Outlet, useOutletContext } from "react-router";
+import { BalanceSheet } from "~/components/admin-sheets";
 import { Celebration, useNewBingo } from "~/components/bingo";
 import { Bunting, Offline, Toast } from "~/components/ui";
+import { money } from "~/lib/format";
 import type { AdminState } from "~/lib/types";
 import { useLive, type Live } from "~/lib/use-live";
 import { getAdminState } from "~/server/game.server";
@@ -26,6 +29,8 @@ const TABS = [
 export default function Admin({ loaderData }: Route.ComponentProps) {
   const live = useLive<AdminState>("/api/admin", "/admin/entrar", loaderData);
   const { state, online, notice } = live;
+  const host = state.players.find((p) => p.isHost);
+  const [adjusting, setAdjusting] = useState(false);
   const bingos = state.wins.filter((w) => w.kind === "cheia");
   const [celebrating, stopCelebrating] = useNewBingo(bingos.map((w) => String(w.id)));
 
@@ -36,12 +41,32 @@ export default function Admin({ loaderData }: Route.ComponentProps) {
         <Celebration title={[...new Set(bingos.map((w) => w.name))].join(", ")} onClose={stopCelebrating} />
       )}
       <header className="bg-sun pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex max-w-4xl items-baseline justify-between px-4 py-2">
-          <h1 className="text-2xl">Cartela Cheia</h1>
-          <p className="text-lg font-bold">Rodada {state.round.number}</p>
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-2">
+          <div>
+            <h1 className="text-2xl leading-tight">Cartela Cheia</h1>
+            <p className="text-lg leading-tight font-bold">Rodada {state.round.number}</p>
+          </div>
+          {host ? (
+            <button
+              type="button"
+              className="min-h-12 shrink-0 rounded-2xl border-2 border-ink bg-white px-4 py-1 text-right"
+              onClick={() => setAdjusting(true)}
+            >
+              <span className="block text-base leading-tight">Meu saldo</span>
+              <strong className="tabular block text-xl leading-tight">{money(host.balance)}</strong>
+            </button>
+          ) : (
+            <Link
+              to="/admin#jogar"
+              className="grid min-h-12 shrink-0 place-items-center rounded-2xl border-2 border-ink bg-white px-4 text-lg font-bold"
+            >
+              Jogar também
+            </Link>
+          )}
         </div>
         <Offline online={online} />
       </header>
+      {adjusting && host && <BalanceSheet player={host} live={live} onClose={() => setAdjusting(false)} />}
       <Bunting />
       <main className="mx-auto max-w-4xl px-4 pt-4 pb-32">
         <Outlet context={live} />

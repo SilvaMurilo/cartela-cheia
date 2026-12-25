@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BalanceSheet, CheckSheet } from "~/components/admin-sheets";
 import { LastNumbers, NumberBoard } from "~/components/bingo";
 import { KIND_LABEL, PlayArea, RoundPrizes } from "~/components/play";
-import { Button, Field, Sheet } from "~/components/ui";
+import { Button, Field, MoneyField, Sheet } from "~/components/ui";
 import { MAX_NUMBER } from "~/lib/bingo";
 import { money, plural } from "~/lib/format";
-import { shakeBag } from "~/lib/sound";
+import { loadBag, shakeBag } from "~/lib/sound";
 import type { Claim } from "~/lib/types";
 import { useAdmin } from "./admin";
 
@@ -18,6 +18,9 @@ export default function Sorteio() {
   const { draws, paused } = round;
   const [open, setOpen] = useState<"fim" | "sem-cartelas" | "metas" | null>(null);
   const [checking, setChecking] = useState<Claim | null>(null);
+
+  const [soundFailed, setSoundFailed] = useState(false);
+  useEffect(() => void loadBag().catch(() => {}), []);
 
   const checked = checking && players.find((p) => p.id === checking.playerId);
   const sold = players.reduce((sum, p) => sum + p.cards.length, 0);
@@ -111,7 +114,12 @@ export default function Sorteio() {
             variant="plain"
             className="min-h-19! shrink-0 flex-col px-2! text-base!"
             aria-label="Balançar o saco de pedras"
-            onClick={() => shakeBag()}
+            onClick={() =>
+              shakeBag().then(
+                () => setSoundFailed(false),
+                () => setSoundFailed(true),
+              )
+            }
           >
             <svg
               aria-hidden
@@ -122,7 +130,7 @@ export default function Sorteio() {
             >
               <path d="M8 3h8l-2 4h-4L8 3Zm2 4c-4 2-6 6-6 9 0 4 3 5 8 5s8-1 8-5c0-3-2-7-6-9M9 14h.01M13 12h.01M15 16h.01M11 17h.01" />
             </svg>
-            Balançar
+            {soundFailed ? "Sem som" : "Balançar"}
           </Button>
           {started && !paused && (
             <Button
@@ -264,13 +272,14 @@ function HostArea() {
 
   if (!host) {
     return (
-      <section className="rounded-3xl border-2 border-line bg-white p-4">
+      <section id="jogar" className="scroll-mt-4 rounded-3xl border-2 border-line bg-white p-4">
         <h2 className="text-2xl">Jogar também</h2>
         <form
           className="mt-3 space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            send("organizador-joga", { name: String(new FormData(e.currentTarget).get("name")) });
+            const form = new FormData(e.currentTarget);
+            send("organizador-joga", { name: String(form.get("name")), amount: String(form.get("amount")) });
           }}
         >
           <Field
@@ -281,6 +290,11 @@ function HostArea() {
             autoCapitalize="words"
             hint="Se você já está cadastrado como jogador, use o mesmo nome."
             required
+          />
+          <MoneyField
+            label="Colocar saldo (R$)"
+            name="amount"
+            hint="Soma ao que você já tem. Pode deixar vazio."
           />
           <Button type="submit" className="w-full" disabled={pending !== null}>
             Entrar no jogo
